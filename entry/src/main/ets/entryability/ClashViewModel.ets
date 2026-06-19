@@ -421,12 +421,20 @@ export class ClashViewModel {
   // 启动前要加载配置
   // loadConfig
   async StartVpn(){
-    this.vpnStarted = true
     await this.loadVpnOptions()
     let result = await this.socketProxy.startClash()
     // 核心崩溃 小钥匙一直在，要重启两量变
     if (!result){
       result = await this.socketProxy.startClash()
+    }
+    this.vpnStarted = result
+    cardManager.pushCartProxyMode(this.vpnStarted)
+    if (!result) {
+      this.proxyStartedTimer.reset()
+      EventHub.sendEvent(EventKey.StopedClash)
+      EventHub.sendEvent(EventKey.StopedClashEntry)
+      EventHub.sendEvent(EventKey.checkIpInfo)
+      return
     }
     if (result){
       EventHub.sendEvent(EventKey.StartedClash)
@@ -448,7 +456,6 @@ export class ClashViewModel {
       this.proxyStartedTimer.reset()
     })
 
-    cardManager.pushCartProxyMode(this.vpnStarted)
   }
   async loadVpnOptions(){
     // 使用首选项持久化单个节点信息供卡片拉起服务
@@ -484,7 +491,7 @@ export class ClashViewModel {
         routeAddress: clashConfig?.["route-address"] ?? [],
         accessControl: { mode:appConfig?.accessControlMode ?? "", acceptList: acceptList, rejectList: rejectList } as AccessControl
       } as VpnRawOptions
-      this.socketProxy.setOptionStates(accessControl)
+      await this.socketProxy.setOptionStates(accessControl)
     } else {
       const accessControl = {
         tunIp : clashConfig?.tun?.["tun-ip"],
@@ -492,7 +499,7 @@ export class ClashViewModel {
         ipv6: true,
         routeAddress: clashConfig?.["route-address"] ?? [],
         accessControl: { mode:appConfig?.accessControlMode ?? "", acceptList: [], rejectList: [] } as AccessControl } as VpnRawOptions
-      this.socketProxy.setOptionStates(accessControl)
+      await this.socketProxy.setOptionStates(accessControl)
     }
     // 在日志控制台 过滤关键字 vpnConfig, 验证是否配置成功
 

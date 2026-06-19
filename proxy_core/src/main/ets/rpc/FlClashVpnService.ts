@@ -164,42 +164,58 @@ export class FlClashVpnService extends CommonVpnService {
     try {
       tunFd = await super.getTunFd(config)
       if (tunFd > -1) {
-        this.startClash(tunFd)
+        return await this.startClash(tunFd)
       }
-      return tunFd > -1;
+      return false;
     } catch (error) {
       console.error("ClashVPN  error ", error)
       return false
     }
   }
 
-  startClash(tunFd: number) {
-    let tcp: socket.LocalSocket = socket.constructLocalSocketInstance();
-    tcp.on('message', async (value: socket.LocalSocketMessageInfo) => {
-      let text = new util.TextDecoder()
-      let dd = text.decodeToString(new Uint8Array(value.message))
-      let list = dd.split("EOF")
-      for (let index = 0; index < list.length; index++) {
-        const element = list[index];
-        try {
-          if (element != "") {
-            let json = JSON.parse(element) as RpcResult
-            let fd = JSON.parse(json.result as string) as Fd
-            await this.protect(fd.value)
-            setFdMap(fd.id)
-          }
-        } catch (e) {
-          console.error("ClashVPN protect error", e.message, element)
+  startClash(tunFd: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      let tcp: socket.LocalSocket = socket.constructLocalSocketInstance();
+      let settled = false
+      const finish = (result: boolean) => {
+        if (!settled) {
+          settled = true
+          resolve(result)
         }
       }
-    })
-    const socketPath = this.context?.filesDir + '/clash_go.sock'
-    console.error("ClashVPN connect", tunFd)
-    tcp.connect({ address: { address: socketPath }, timeout: 1000 }).then(() => {
+      tcp.on('message', async (value: socket.LocalSocketMessageInfo) => {
+        let text = new util.TextDecoder()
+        let dd = text.decodeToString(new Uint8Array(value.message))
+        let list = dd.split("EOF")
+        for (let index = 0; index < list.length; index++) {
+          const element = list[index];
+          try {
+            if (element != "") {
+              let json = JSON.parse(element) as RpcResult
+              let fd = JSON.parse(json.result as string) as Fd
+              await this.protect(fd.value)
+              setFdMap(fd.id)
+            }
+          } catch (e) {
+            console.error("ClashVPN protect error", e.message, element)
+          }
+        }
+      })
+      const socketPath = this.context?.filesDir + '/clash_go.sock'
       console.error("ClashVPN connect", tunFd)
-      tcp.send({ data: JSON.stringify({ method: ClashRpcType.startClash, params: [tunFd] }) });
-    }).catch((e) => {
-      console.error("ClashVPN  error ", e.message, e)
+      tcp.connect({ address: { address: socketPath }, timeout: 1000 }).then(() => {
+        console.error("ClashVPN connect", tunFd)
+        tcp.send({ data: JSON.stringify({ method: ClashRpcType.startClash, params: [tunFd] }) }).then(() => {
+          finish(true)
+        }).catch((e) => {
+          console.error("ClashVPN send error ", e.message, e)
+          finish(false)
+        });
+      }).catch((e) => {
+        console.error("ClashVPN  error ", e.message, e)
+        finish(false)
+      })
+      setTimeout(() => finish(false), 3000)
     })
   }
 
